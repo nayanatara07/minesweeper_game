@@ -9,21 +9,84 @@ public class MinesweeperGUI extends JFrame {
     private char[][] board;
     private boolean[][] revealed;
     private boolean gameOver = false;
+    private boolean gameStarted = false;
 
     // Icons
     private ImageIcon bombIcon;
     private ImageIcon flagIcon;
+    
+    // Timer components
+    private javax.swing.Timer gameTimer;
+    private JLabel timeLabel;
+    private int elapsedSeconds = 0;
+    private final int TIME_LIMIT = 300; // 5 minutes in seconds
+    
+    // UI components
+    private JButton restartButton;
 
     public MinesweeperGUI() {
         setTitle("Minesweeper");
-        setSize(500, 500);
-        setLayout(new GridLayout(rows, cols));
+        setSize(500, 550);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
+        setupTimer();
         loadIcons();
         initBoard();
         createUI();
+    }
+
+    // Setup timer functionality
+    private void setupTimer() {
+        timeLabel = new JLabel("Time: 5:00", SwingConstants.CENTER);
+        timeLabel.setFont(new Font("Arial", Font.BOLD, 16));
+        timeLabel.setOpaque(true);
+        timeLabel.setBackground(Color.LIGHT_GRAY);
+        timeLabel.setBorder(BorderFactory.createLoweredBevelBorder());
+        
+        gameTimer = new javax.swing.Timer(1000, e -> {
+            elapsedSeconds++;
+            int remainingSeconds = TIME_LIMIT - elapsedSeconds;
+            
+            if (remainingSeconds <= 0) {
+                timeOut();
+            } else {
+                int minutes = remainingSeconds / 60;
+                int seconds = remainingSeconds % 60;
+                timeLabel.setText(String.format("Time: %d:%02d", minutes, seconds));
+                
+                // Change color when time is running low
+                if (remainingSeconds <= 30) {
+                    timeLabel.setBackground(Color.RED);
+                    timeLabel.setForeground(Color.WHITE);
+                } else if (remainingSeconds <= 60) {
+                    timeLabel.setBackground(Color.ORANGE);
+                    timeLabel.setForeground(Color.BLACK);
+                }
+            }
+        });
+    }
+
+    // Handle time out
+    private void timeOut() {
+        gameOver = true;
+        gameTimer.stop();
+        JOptionPane.showMessageDialog(
+            this,
+            "⏰ Time's up! You ran out of time!\nBetter luck next time!",
+            "Time Out",
+            JOptionPane.WARNING_MESSAGE
+        );
+        
+        // Reveal all mines
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                if (board[i][j] == '*') {
+                    buttons[i][j].setIcon(bombIcon);
+                    buttons[i][j].setEnabled(false);
+                }
+            }
+        }
     }
 
     // Load bomb and flag icons
@@ -80,6 +143,22 @@ public class MinesweeperGUI extends JFrame {
 
     // Create the grid of buttons
     private void createUI() {
+        setLayout(new BorderLayout());
+        
+        // Create top panel with timer and restart button
+        JPanel topPanel = new JPanel(new BorderLayout());
+        topPanel.add(timeLabel, BorderLayout.CENTER);
+        
+        restartButton = new JButton("New Game");
+        restartButton.setFont(new Font("Arial", Font.BOLD, 14));
+        restartButton.addActionListener(e -> restartGame());
+        topPanel.add(restartButton, BorderLayout.EAST);
+        
+        add(topPanel, BorderLayout.NORTH);
+        
+        // Create game board panel
+        JPanel gamePanel = new JPanel(new GridLayout(rows, cols));
+        
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {
                 JButton btn = new JButton();
@@ -87,8 +166,15 @@ public class MinesweeperGUI extends JFrame {
                 int r = i, c = j;
 
                 btn.addMouseListener(new MouseAdapter() {
+                    @Override
                     public void mouseClicked(MouseEvent e) {
                         if (gameOver) return;
+
+                        // Start timer on first click
+                        if (!gameStarted) {
+                            gameStarted = true;
+                            gameTimer.start();
+                        }
 
                         // Right-click for flag
                         if (SwingUtilities.isRightMouseButton(e)) {
@@ -104,9 +190,44 @@ public class MinesweeperGUI extends JFrame {
                 });
 
                 buttons[i][j] = btn;
-                add(btn);
+                gamePanel.add(btn);
             }
         }
+        
+        add(gamePanel, BorderLayout.CENTER);
+    }
+    
+    // Restart the game
+    private void restartGame() {
+        // Stop current timer
+        if (gameTimer != null && gameTimer.isRunning()) {
+            gameTimer.stop();
+        }
+        
+        // Reset game state
+        gameOver = false;
+        gameStarted = false;
+        elapsedSeconds = 0;
+        
+        // Reset timer display
+        timeLabel.setText("Time: 5:00");
+        timeLabel.setBackground(Color.LIGHT_GRAY);
+        timeLabel.setForeground(Color.BLACK);
+        
+        // Reset all buttons
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                buttons[i][j].setEnabled(true);
+                buttons[i][j].setText("");
+                buttons[i][j].setIcon(null);
+            }
+        }
+        
+        // Reset board arrays
+        revealed = new boolean[rows][cols];
+        
+        // Generate new board
+        initBoard();
     }
 
     // Reveal cell with DFS for empty areas
@@ -125,6 +246,7 @@ public class MinesweeperGUI extends JFrame {
 
         if (board[r][c] != ' ') {
             buttons[r][c].setText(String.valueOf(board[r][c]));
+            checkWin(); // Check for victory after revealing a numbered cell
             return;
         }
 
@@ -134,10 +256,40 @@ public class MinesweeperGUI extends JFrame {
                 if (dr != 0 || dc != 0) revealCell(r + dr, c + dc);
             }
         }
+        
+        // Check for victory after flood fill
+        checkWin();
+    }
+
+    // Check if player has won
+    private void checkWin() {
+        int revealedCells = 0;
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                if (revealed[i][j]) {
+                    revealedCells++;
+                }
+            }
+        }
+        
+        // Win condition: all non-mine cells revealed
+        if (revealedCells == (rows * cols - mines)) {
+            gameOver = true;
+            gameTimer.stop();
+            JOptionPane.showMessageDialog(
+                this,
+                "🎉 Congratulations! You won!\nTime remaining: " + 
+                ((TIME_LIMIT - elapsedSeconds) / 60) + ":" + 
+                String.format("%02d", (TIME_LIMIT - elapsedSeconds) % 60),
+                "Victory!",
+                JOptionPane.INFORMATION_MESSAGE
+            );
+        }
     }
 
     private void gameOver() {
         gameOver = true;
+        gameTimer.stop(); // Stop the timer
         JOptionPane.showMessageDialog(
         this,
         "💥 Boom! You hit a mine!\nBetter luck next time!",
